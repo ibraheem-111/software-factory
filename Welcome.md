@@ -1,5 +1,14 @@
-This is your new *vault*.
+# Welcome
 
-Make a note of something, [[create a link]], or try [the Importer](https://help.obsidian.md/Plugins/Importer)!
+This is a working LLM Wiki vault.
 
-When you're ready, delete this note and make the vault your own.
+Start by clipping or placing source material in `Raw/articles/`. Then ask an agent to ingest the new file per `AGENTS.md`.
+
+Useful entry points:
+
+- `AGENTS.md` for operating rules
+- `Schema/` for page types and naming rules
+- `_templates/` for page scaffolds
+- `.agents/skills/` for repo-local workflows
+- `index.md` for the wiki catalog
+- `log.md` for the audit trail
