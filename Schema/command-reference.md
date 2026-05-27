@@ -150,7 +150,26 @@ python3 scripts/ingest_openai.py --source Raw/Sources/foo.md --dry-run
 python3 scripts/ingest_openai.py --model gpt-4o --commit
 ```
 
-Flags: `--source` (one file, forces reprocess), `--model` (or `OPENAI_MODEL` env, default `gpt-4o`), `--temperature`, `--max-chars` (truncate body sent to the API), `--list`, `--dry-run`, `--commit`. A source is "unprocessed" when its `Processed` field is not `true`. AI-written notes are not committed unless `--commit` is passed — review them first.
+Flags: `--source` (one file, forces reprocess), `--model` (or `OPENAI_MODEL` env, default `gpt-4o`), `--temperature`, `--max-chars` (truncate body sent to the API), `--no-rename` (keep original source filenames), `--list`, `--dry-run`, `--commit`. A source is "unprocessed" when its `Processed` field is not `true`. AI-written notes are not committed unless `--commit` is passed — review them first.
+
+By default the ingester **normalizes Raw source filenames** to kebab-case slugs (e.g. `Gromo Agro – El Agro…md` → `gromo-agro-el-agro….md`, capped at 80 chars) so the wikilinks citing them stay tidy. Pass `--no-rename` to disable.
+
+### Shared environment & cron
+
+`scripts/ingest_openai.py` is standard-library only, but to keep it off the system Python, all vaults share one virtual environment at `~/obsidian-vualts/.venv`.
+
+```bash
+bash scripts/setup_env.sh          # create ~/obsidian-vualts/.venv (no global installs)
+cp ~/obsidian-vualts/.env.example ~/obsidian-vualts/.env   # then add your OPENAI_API_KEY
+```
+
+`scripts/ingest_cron.sh` is a cron wrapper: it loads `~/obsidian-vualts/.env`, runs the ingester for this vault through the shared venv, and commits if all checks pass. Schedule it with `crontab -e`, e.g. every 30 minutes (replace `<vault>` with the vault directory name; `$HOME` is expanded by cron's shell):
+
+```cron
+*/30 * * * * $HOME/obsidian-vualts/<vault>/scripts/ingest_cron.sh >> $HOME/obsidian-vualts/<vault>/.ingest-cron.log 2>&1
+```
+
+`.env` and `.ingest-cron.log` are gitignored; `.env` also lives outside every vault repo.
 
 ## Catalog contract
 

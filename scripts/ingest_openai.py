@@ -104,6 +104,25 @@ def slugify(text: str) -> str:
     return text.strip("-")
 
 
+def normalized_source_path(path: Path) -> Path:
+    """Compute the clean kebab-case path a Raw source should live at.
+
+    Does not touch disk. Caps length at a word boundary and avoids colliding
+    with a different existing file by appending a numeric suffix.
+    """
+    slug = slugify(path.stem) or "source"
+    if len(slug) > 80:
+        slug = slug[:80].rsplit("-", 1)[0] or slug[:80]
+    if slug == path.stem:
+        return path
+    target = path.with_name(f"{slug}.md")
+    i = 2
+    while target.exists() and target.resolve() != path.resolve():
+        target = path.with_name(f"{slug}-{i}.md")
+        i += 1
+    return target
+
+
 def _read(path: Path):
     return wiki_tool.parse_frontmatter(path.read_text(encoding="utf-8"))
 
@@ -269,6 +288,8 @@ def main(argv=None) -> int:
     ap.add_argument("--model", default=DEFAULT_MODEL, help=f"OpenAI model (default {DEFAULT_MODEL})")
     ap.add_argument("--temperature", type=float, default=0.2)
     ap.add_argument("--max-chars", type=int, default=120000, help="truncate source body sent to the API")
+    ap.add_argument("--no-rename", action="store_true",
+                    help="do not normalize Raw source filenames to kebab-case slugs")
     ap.add_argument("--list", action="store_true", help="list sources that would be ingested, then exit")
     ap.add_argument("--dry-run", action="store_true", help="call the API and print the plan, but write nothing")
     ap.add_argument("--commit", action="store_true", help="git commit the result after a successful run")
@@ -292,11 +313,21 @@ def main(argv=None) -> int:
     day = today()
     totals = {"created": 0, "merged": 0, "skipped": 0}
     for src in sources:
+        # Normalize the source filename to a clean slug so wikilinks citing it
+        # stay tidy. Skip the rename on dry runs and when --no-rename is set.
+        target = src if args.no_rename else normalized_source_path(src)
+        if target != src and not args.dry_run:
+            src.rename(target)
+            print(f"renamed source: {src.name!r} -> {target.name}")
+            src = target
+        elif target != src:
+            print(f"(dry-run) would rename source: {src.name!r} -> {target.name}")
+
         fm, body = _read(src)
         title = str(fm.get("Title") or fm.get("title") or src.stem)
         reference = str(fm.get("Reference") or fm.get("reference") or "")
-        source_slug = src.stem
-        print(f"\n=== {wiki_tool.relpath(src)} -> OpenAI ({args.model}) ===")
+        source_slug = target.stem
+        print(f"=== {wiki_tool.relpath(src)} -> OpenAI ({args.model}) ===")
         user = build_user_prompt(title, reference, body, args.max_chars)
         result = call_openai(args.model, SYSTEM_PROMPT, user, api_key, args.temperature)
         notes = result.get("notes") or []
