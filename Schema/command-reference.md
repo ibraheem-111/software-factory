@@ -136,6 +136,22 @@ Standalone safety scanner. Fails on obvious secrets, machine-local paths, privat
 python3 scripts/audit_public.py
 ```
 
+## ingest_openai.py (optional — automated extraction)
+
+`wiki_tool.py` does no extraction; the smart step (raw source → compiled notes) is normally done by the interactive agent. This script automates it with the OpenAI API instead.
+
+It reads `OPENAI_API_KEY` from the environment (standard library only — no `pip install`), asks the model for notes supported by the source text, writes them under `Wiki/`, then runs `source-scan --update --accept-covered`, `build`, `lint`, `source-lint`, and `audit_public.py`.
+
+```bash
+export OPENAI_API_KEY=sk-...
+python3 scripts/ingest_openai.py --list                  # show unprocessed sources
+python3 scripts/ingest_openai.py                         # ingest all unprocessed
+python3 scripts/ingest_openai.py --source Raw/Sources/foo.md --dry-run
+python3 scripts/ingest_openai.py --model gpt-4o --commit
+```
+
+Flags: `--source` (one file, forces reprocess), `--model` (or `OPENAI_MODEL` env, default `gpt-4o`), `--temperature`, `--max-chars` (truncate body sent to the API), `--list`, `--dry-run`, `--commit`. A source is "unprocessed" when its `Processed` field is not `true`. AI-written notes are not committed unless `--commit` is passed — review them first.
+
 ## Catalog contract
 
 `Wiki/catalog.jsonl` — one object per compiled Wiki note:
