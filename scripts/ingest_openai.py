@@ -150,11 +150,13 @@ def select_sources(args) -> list[Path]:
 
 _KNOWN_ORDER = ["tags", "topics", "status", "created", "updated",
                 "sources", "source_count", "aliases"]
-_UNQUOTED_SCALARS = {"status", "created", "updated"}
+_SOURCE_ORDER = ["Title", "Author", "Reference", "ContentType", "Created", "Processed", "tags"]
+_UNQUOTED_SCALARS = {"status", "created", "updated", "Created"}
 
 
-def emit_frontmatter(fm: dict) -> str:
-    keys = [k for k in _KNOWN_ORDER if k in fm] + [k for k in fm if k not in _KNOWN_ORDER]
+def emit_frontmatter(fm: dict, order=None) -> str:
+    order = order or _KNOWN_ORDER
+    keys = [k for k in order if k in fm] + [k for k in fm if k not in order]
     lines = ["---"]
     for k in keys:
         v = fm[k]
@@ -175,6 +177,52 @@ def emit_frontmatter(fm: dict) -> str:
             lines.append(f'{k}: "{str(v).replace(chr(34), chr(39))}"')
     lines.append("---")
     return "\n".join(lines) + "\n"
+
+
+_WIKILINK_INNER = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
+_YOUTUBE = re.compile(r"youtube\.com|youtu\.be", re.I)
+
+
+def normalize_source_frontmatter(path: Path) -> bool:
+    """Map common web-clipper frontmatter to the vault source schema, in place.
+
+    Preserves the body. Web clippers emit lowercase `title`/`source`/`created`
+    etc.; the vault requires `Title`, `Reference`, `ContentType`, `Created`,
+    `Processed`, and a `tags` list containing `source`. Returns True if rewritten.
+    """
+    fm, body = wiki_tool.parse_frontmatter(path.read_text(encoding="utf-8"))
+    if {"Title", "Reference", "Processed"} <= set(fm):
+        return False  # already schema-compliant
+    title = str(fm.get("Title") or fm.get("title") or path.stem)
+    author = fm.get("Author") or fm.get("author") or ""
+    if isinstance(author, list):
+        author = author[0] if author else ""
+    author = _WIKILINK_INNER.sub(r"\1", str(author)).strip()
+    reference = str(fm.get("Reference") or fm.get("reference")
+                    or fm.get("source") or fm.get("url") or "")
+    created = str(fm.get("Created") or fm.get("created") or today())
+    ct = fm.get("ContentType")
+    if ct:
+        content_type = ct if isinstance(ct, list) else [ct]
+    else:
+        tags_l = [str(t).lower() for t in (fm.get("tags") or [])]
+        is_video = bool(_YOUTUBE.search(reference)) or "video" in tags_l or "videos" in tags_l
+        content_type = ["video"] if is_video else ["html"]
+    tags = [str(t) for t in (fm.get("tags") or []) if str(t).lower() != "videos"]
+    if "source" not in tags:
+        tags.append("source")
+    new_fm = {
+        "Title": title,
+        "Author": author,
+        "Reference": reference,
+        "ContentType": content_type,
+        "Created": created,
+        "Processed": bool(fm.get("Processed", fm.get("processed", False))),
+        "tags": tags,
+    }
+    sep = body if body.startswith("\n") else "\n" + body
+    path.write_text(emit_frontmatter(new_fm, order=_SOURCE_ORDER) + sep, encoding="utf-8")
+    return True
 
 
 # --- OpenAI call --------------------------------------------------------
@@ -322,6 +370,9 @@ def main(argv=None) -> int:
             src = target
         elif target != src:
             print(f"(dry-run) would rename source: {src.name!r} -> {target.name}")
+
+        if not args.dry_run and normalize_source_frontmatter(src):
+            print(f"normalized source frontmatter: {src.name}")
 
         fm, body = _read(src)
         title = str(fm.get("Title") or fm.get("title") or src.stem)
